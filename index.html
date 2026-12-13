@@ -18,7 +18,7 @@ input,select,button,a.btn{font:inherit;color:inherit;background:var(--card);bord
 button.on,button.main{background:var(--acc);color:var(--on);border-color:var(--acc)}
 .row{display:flex;gap:8px}.row>*{flex:1}
 .card{background:var(--card);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
-.done{outline:2px solid var(--ok);opacity:.75}
+.done{outline:2px solid var(--ok);opacity:.75}.live{outline:2px solid var(--acc)}
 .mut{color:var(--mut);margin:0;font-size:14px}
 .text{font-size:19px;white-space:pre-line;margin:0}
 .ring{width:220px;height:220px;border-radius:50%;border:8px solid var(--acc);font-size:64px;font-weight:700;margin:auto;touch-action:manipulation}
@@ -93,27 +93,56 @@ function logDhikr(name,n){const l=D.log[day()]||(D.log[day()]={});l[name]=Math.m
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const norm=t=>t.normalize("NFKC").replace(/[ً-ٰٟـ]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/[^ء-ي]/g,"");
 let rec,listening=false,buf="",heard="",lock;
-function stopMic(){if(!listening)return;listening=false;rec.abort();lock?.release().catch(()=>{});lock=null;if(tab==="sab")render()}
+let onHeard,micId=null;
+function stopMic(){if(!listening)return;listening=false;micId=null;rec.abort();lock?.release().catch(()=>{});lock=null;render()}
 function startMic(){
   if(!rec){
     rec=new SR();rec.lang="ar-EG";
-    rec.onresult=e=>{
-      heard=e.results[e.results.length-1][0].transcript;
-      const t=norm(D.phrase);if(!t)return;
-      let s=buf+norm(heard),n=0,i;
-      while((i=s.indexOf(t))>-1){n++;s=s.slice(i+t.length)}
-      buf=t.length>1?s.slice(1-t.length):"";
-      for(let k=0;k<n;k++)tasbih(1,true);
-      render();
-    };
+    rec.onresult=e=>{heard=e.results[e.results.length-1][0].transcript;onHeard(heard);render()};
     rec.onerror=e=>{if(["not-allowed","service-not-allowed","audio-capture","network","language-not-supported"].includes(e.error)){stopMic();toast("المايك أو الإنترنت فيه مشكلة ("+e.error+")")}};
     rec.onend=()=>{if(listening)setTimeout(()=>{if(listening)try{rec.start()}catch(e){}},200)};
   }
-  listening=true;buf="";try{rec.start()}catch(e){}
+  if(listening)return render();
+  listening=true;try{rec.start()}catch(e){}
   navigator.wakeLock?.request("screen").then(l=>lock=l).catch(()=>{});
   render();
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopMic()});
+
+function countPhrase(text){
+  const t=norm(D.phrase);if(!t)return;
+  let x=buf+norm(text),n=0,i;
+  while((i=x.indexOf(t))>-1){n++;x=x.slice(i+t.length)}
+  buf=t.length>1?x.slice(1-t.length):"";
+  for(let k=0;k<n;k++)tasbih(1,true);
+}
+/* الأذكار الطويلة: نتابع الكلمات بالترتيب، ونسمح بكلمات تفوت المايك */
+const words=t=>t.split(/[\s،.:]+/).map(w=>norm(w).replace(/ا/g,"")).filter(Boolean);
+function follower(text){
+  const T=words(text),n=T.length;let i=0,hits=0,miss=0;
+  return said=>{let times=0;
+    for(const w of words(said)){
+      let j=T.indexOf(w,i);
+      if(j<0||j>i+6){if(++miss>=3&&w===T[0]){i=0;hits=0;j=0}else continue}
+      miss=0;i=j+1;hits++;
+      const whole=n<=6?i===n&&hits>=n-(n>3):i>=n-2&&hits>=n*.6;
+      if(whole){times++;i=0;hits=0}
+    }
+    return times};
+}
+function listenDhikr(it,s){
+  const hear=follower(it.text);micId=it.id;heard="";
+  onHeard=said=>{
+    for(let k=hear(said);k>0;k--)tapDhikr(it,s);
+    const p=progress(day(),s);
+    if((p[it.id]||0)>=it.count){
+      const next=list(s).find(x=>(p[x.id]||0)<x.count);
+      if(!next)return stopMic();
+      listenDhikr(next,s);setTimeout(()=>document.querySelector(".live")?.scrollIntoView({block:"center",behavior:"smooth"}),50);
+    }
+  };
+  startMic();
+}
 
 /* ---- السبحة ---- */
 function tasbih(n,quiet){
@@ -129,7 +158,7 @@ function sabha(){
   const goal=h("select",{ariaLabel:"الهدف",onchange:e=>{D.goal=+e.target.value;save();render()}},[33,100,1000,0].map(g=>new Option(g||"مفتوح",g,false,g===D.goal)));
   return[h("div",{className:"row"},sel,goal),h("h2",{textContent:D.phrase}),
     h("button",{className:"ring",textContent:D.sab[D.phrase]||0,onclick:()=>tasbih(1)}),
-    SR?h("button",{className:"main",textContent:listening?"⏹️ بسمعك… دوس للإيقاف":"🎙️ ابدأ العد بالصوت",onclick:()=>listening?stopMic():startMic()}):h("p",{className:"mut",textContent:"العد بالصوت محتاج Chrome"}),
+    SR?h("button",{className:"main",textContent:listening?"⏹️ بسمعك… دوس للإيقاف":"🎙️ ابدأ العد بالصوت",onclick:()=>{if(listening)return stopMic();buf="";heard="";onHeard=countPhrase;startMic()}}):h("p",{className:"mut",textContent:"العد بالصوت محتاج Chrome"}),
     h("p",{className:"mut",textContent:heard}),
     h("div",{className:"row"},h("button",{textContent:"−1 تصحيح",onclick:()=>tasbih(-1)}),h("button",{textContent:"تصفير",onclick:()=>{D.sab[D.phrase]=0;buf="";save();render()}}))];
 }
@@ -153,11 +182,13 @@ function azkar(){
   const doneN=items.filter(x=>(p[x.id]||0)>=x.count).length;
   const text=h("input",{placeholder:"اكتب ذكر من عندك"}),count=h("input",{type:"number",min:1,value:3,ariaLabel:"العدد",style:"max-width:80px"});
   const where=h("select",{ariaLabel:"مكانه"},[["m","الصباح"],["e","المساء"],["mine","أذكاري"]].map(([v,t])=>new Option(t,v,false,v===session)));
-  return[h("div",{className:"row"},[["m","☀️ الصباح"],["e","🌙 المساء"],["mine","أذكاري"]].map(([v,t])=>h("button",{textContent:t,className:v===session?"on":"",onclick:()=>{session=v;render();scrollTo(0,0)}}))),
+  return[h("div",{className:"row"},[["m","☀️ الصباح"],["e","🌙 المساء"],["mine","أذكاري"]].map(([v,t])=>h("button",{textContent:t,className:v===session?"on":"",onclick:()=>{stopMic();session=v;render();scrollTo(0,0)}}))),
     h("p",{className:"mut",textContent:items.length?"خلصت "+doneN+" من "+items.length:"لسه مفيش أذكار هنا"}),
     items.map(it=>{const c=p[it.id]||0,full=c>=it.count;
-      return h("div",{className:"card"+(full?" done":"")},h("p",{className:"text",textContent:it.text}),
+      return h("div",{className:"card"+(full?" done":"")+(micId===it.id?" live":"")},h("p",{className:"text",textContent:it.text}),
         h("button",{className:full?"":"main",textContent:full?"✓ تم":c+" من "+it.count,onclick:()=>tapDhikr(it,session)}),
+        SR&&!full&&h("button",{textContent:micId===it.id?"⏹️ بسمعك… دوس للإيقاف":"🎙️ اقرأ بصوتك",onclick:()=>micId===it.id?stopMic():listenDhikr(it,session)}),
+        micId===it.id&&h("p",{className:"mut",textContent:heard}),
         it.own&&h("button",{textContent:"حذف",onclick:()=>{if(confirm("تحذف الذكر ده؟")){D.mine=D.mine.filter(m=>m.id!==it.id);save();render()}}}))}),
     h("div",{className:"card"},h("h3",{textContent:"ضيف ذكر"}),text,h("div",{className:"row"},count,where),
       h("button",{className:"main",textContent:"إضافة",onclick:()=>{const t=text.value.trim(),n=Math.floor(+count.value);if(!t||!(n>0))return toast("اكتب الذكر والعدد");D.mine.push({id:"u"+Date.now(),text:t,count:n,list:where.value});session=where.value;save();render()}}))];

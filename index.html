@@ -444,7 +444,9 @@ const ar=n=>n.toLocaleString("ar-EG",{useGrouping:false});
 async function loadQuran(){
   if(Q||qLoading)return;qLoading=true;qErr=false;
   try{
-    const r=await fetch("quran.txt");if(!r.ok)throw 0;
+    let r=await fetch("quran.txt");
+    if(!r.ok)r=await fetch("quran-uthmani.txt");
+    if(!r.ok)throw 0;
     const all=(await r.text()).split("\n").map(l=>l.replace(/^﻿|\r$/g,"")).filter(l=>/^\d+\|\d+\|/.test(l)).map(l=>{const[s,a,t]=l.split("|");return{s:+s,a:+a,t}});
     if(all.length!==6236)throw 0;
     let sum=0;all.forEach(v=>v.end=sum+=v.t.length);Q=all;
@@ -488,7 +490,7 @@ function khatmaCard(){
     h("button",{textContent:"إلغاء الختمة",onclick:()=>{if(confirm("تلغي الختمة؟")){delete D.khatma;save();render()}}}));
 }
 function mushaf(){
-  if(!Q){loadQuran();return[h("p",{textContent:qErr?"معرفتش أحمّل المصحف. اتأكد إن ملف quran.txt مرفوع والنت شغال.":"بحمّل المصحف…"}),qErr&&h("button",{className:"main",textContent:"حاول تاني",onclick:()=>{qErr=false;loadQuran();render()}})]}
+  if(!Q){if(!qErr)loadQuran();return[h("p",{textContent:qErr?"معرفتش أحمّل المصحف. اتأكد إن ملف quran.txt مرفوع على GitHub والنت شغال.":"بحمّل المصحف…"}),qErr&&h("button",{className:"main",textContent:"حاول تاني",onclick:()=>{qErr=false;render()}})]}
   if(view)return[h("button",{textContent:"← رجوع",onclick:()=>{view=null;render(true);scrollTo(0,0)}}),h("h2",{textContent:view.title}),
     h("p",{className:"mut",textContent:"دوس على أي آية عشان تحفظ مكانك"}),h("div",{className:"card"},verses(view.from,view.to)),credit()];
   const sel=h("select",{ariaLabel:"السورة",onchange:e=>{if(e.target.value)openSurah(+e.target.value)}},new Option("📖 اختار سورة",""),NAMES.map((n,i)=>new Option((i+1)+". "+n,i+1)));
